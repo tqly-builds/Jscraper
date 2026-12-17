@@ -1,0 +1,1159 @@
+From 88abcd9c2782d9b48f437180e5906ea24cf8dc3b Mon Sep 17 00:00:00 2001
+From: jscraper <jscraper@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 18:38:26 +0000
+Subject: [PATCH] Add zero-tracking public frontend and standalone Cloudflare
+ Pages workflow
+
+---
+ .github/workflows/cloudflare-pages.yml |   60 ++
+ web/_headers                           |    9 +
+ web/index.html                         | 1054 ++++++++++++++++++++++++
+ 3 files changed, 1123 insertions(+)
+ create mode 100644 .github/workflows/cloudflare-pages.yml
+ create mode 100644 web/_headers
+ create mode 100644 web/index.html
+
+diff --git a/.github/workflows/cloudflare-pages.yml b/.github/workflows/cloudflare-pages.yml
+new file mode 100644
+index 0000000..98dc62d
+--- /dev/null
++++ b/.github/workflows/cloudflare-pages.yml
+@@ -0,0 +1,60 @@
++name: cloudflare-pages
++
++on:
++  workflow_run:
++    workflows: [build]
++    types: [completed]
++  push:
++    branches: [main]
++    paths:
++      - "web/**"
++      - ".github/workflows/cloudflare-pages.yml"
++  workflow_dispatch:
++
++permissions:
++  contents: read
++
++concurrency:
++  group: cloudflare-pages
++  cancel-in-progress: true
++
++jobs:
++  deploy:
++    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
++    runs-on: ubuntu-latest
++    env:
++      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
++      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
++      CF_PAGES_PROJECT: ${{ vars.CF_PAGES_PROJECT }}
++    steps:
++      - name: check cloudflare config
++        id: cfg
++        run: |
++          if [ -z "$CF_API_TOKEN" ] || [ -z "$CF_ACCOUNT_ID" ] || [ -z "$CF_PAGES_PROJECT" ]; then
++            echo "Skipping deploy: set CF_API_TOKEN, CF_ACCOUNT_ID secrets and CF_PAGES_PROJECT variable."
++            echo "ready=false" >> "$GITHUB_OUTPUT"
++          else
++            echo "ready=true" >> "$GITHUB_OUTPUT"
++          fi
++
++      - uses: actions/checkout@v5
++        if: steps.cfg.outputs.ready == 'true'
++
++      - name: stage frontend and site data
++        if: steps.cfg.outputs.ready == 'true'
++        run: |
++          mkdir -p _cf_site
++          cp -r web/. _cf_site/
++          git fetch --depth=1 origin site
++          for f in jobs.json boards.json stats.json; do
++            git show "FETCH_HEAD:$f" > "_cf_site/$f"
++          done
++          ls -lh _cf_site
++
++      - name: deploy to cloudflare pages
++        if: steps.cfg.outputs.ready == 'true'
++        uses: cloudflare/wrangler-action@v3
++        with:
++          apiToken: ${{ secrets.CF_API_TOKEN }}
++          accountId: ${{ secrets.CF_ACCOUNT_ID }}
++          command: pages deploy _cf_site --project-name=${{ vars.CF_PAGES_PROJECT }} --branch=main
+diff --git a/web/_headers b/web/_headers
+new file mode 100644
+index 0000000..3639325
+--- /dev/null
++++ b/web/_headers
+@@ -0,0 +1,9 @@
++/*
++  Referrer-Policy: no-referrer
++  X-Content-Type-Options: nosniff
++  X-Frame-Options: DENY
++  Permissions-Policy: interest-cohort=(), browsing-topics=(), geolocation=(), camera=(), microphone=()
++  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'
++
++/*.json
++  Cache-Control: public, max-age=300
+diff --git a/web/index.html b/web/index.html
+new file mode 100644
+index 0000000..d5c2c73
+--- /dev/null
++++ b/web/index.html
+@@ -0,0 +1,1054 @@
++<!doctype html>
++<html lang="en">
++<head>
++  <meta charset="utf-8">
++  <meta name="viewport" content="width=device-width, initial-scale=1">
++  <meta name="referrer" content="no-referrer">
++  <title>OPT &amp; E-Verify Job Finder</title>
++  <style>
++    :root {
++      --bg: #f8fafc;
++      --surface: #ffffff;
++      --surface-alt: #f1f5f9;
++      --border: #e2e8f0;
++      --border-strong: #cbd5e1;
++      --text: #0f172a;
++      --text-muted: #475569;
++      --text-subtle: #64748b;
++      --accent: #2563eb;
++      --accent-hover: #1d4ed8;
++      --accent-soft: #eff6ff;
++      --green-bg: #ecfdf5;
++      --green-text: #047857;
++      --amber-bg: #fffbeb;
++      --amber-text: #b45309;
++      --rose-bg: #fff1f2;
++      --rose-text: #be123c;
++      --purple-bg: #f5f3ff;
++      --purple-text: #6d28d9;
++      --radius: 10px;
++      --shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
++    }
++
++    @media (prefers-color-scheme: dark) {
++      :root:not([data-theme="light"]) {
++        --bg: #0b1120;
++        --surface: #111827;
++        --surface-alt: #1e293b;
++        --border: #1f2937;
++        --border-strong: #334155;
++        --text: #f1f5f9;
++        --text-muted: #cbd5e1;
++        --text-subtle: #94a3b8;
++        --accent: #60a5fa;
++        --accent-hover: #93c5fd;
++        --accent-soft: rgba(59, 130, 246, 0.14);
++        --green-bg: rgba(16, 185, 129, 0.14);
++        --green-text: #34d399;
++        --amber-bg: rgba(245, 158, 11, 0.14);
++        --amber-text: #fbbf24;
++        --rose-bg: rgba(244, 63, 94, 0.14);
++        --rose-text: #fb7185;
++        --purple-bg: rgba(139, 92, 246, 0.14);
++        --purple-text: #c4b5fd;
++        --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
++      }
++    }
++
++    :root[data-theme="dark"] {
++      --bg: #0b1120;
++      --surface: #111827;
++      --surface-alt: #1e293b;
++      --border: #1f2937;
++      --border-strong: #334155;
++      --text: #f1f5f9;
++      --text-muted: #cbd5e1;
++      --text-subtle: #94a3b8;
++      --accent: #60a5fa;
++      --accent-hover: #93c5fd;
++      --accent-soft: rgba(59, 130, 246, 0.14);
++      --green-bg: rgba(16, 185, 129, 0.14);
++      --green-text: #34d399;
++      --amber-bg: rgba(245, 158, 11, 0.14);
++      --amber-text: #fbbf24;
++      --rose-bg: rgba(244, 63, 94, 0.14);
++      --rose-text: #fb7185;
++      --purple-bg: rgba(139, 92, 246, 0.14);
++      --purple-text: #c4b5fd;
++      --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
++    }
++
++    * { box-sizing: border-box; }
++
++    body {
++      margin: 0;
++      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
++      background: var(--bg);
++      color: var(--text);
++      line-height: 1.5;
++      -webkit-font-smoothing: antialiased;
++    }
++
++    a { color: var(--accent); text-decoration: none; }
++    a:hover { text-decoration: underline; }
++
++    .container {
++      max-width: 1080px;
++      margin: 0 auto;
++      padding: 20px 16px 48px;
++    }
++
++    header {
++      display: flex;
++      flex-wrap: wrap;
++      align-items: flex-start;
++      justify-content: space-between;
++      gap: 12px;
++      margin-bottom: 18px;
++    }
++
++    .title-group h1 {
++      margin: 0;
++      font-size: 1.5rem;
++      letter-spacing: -0.02em;
++    }
++
++    .subtitle {
++      margin: 4px 0 0;
++      font-size: 0.9rem;
++      color: var(--text-muted);
++    }
++
++    .header-actions {
++      display: flex;
++      align-items: center;
++      gap: 8px;
++      flex-wrap: wrap;
++    }
++
++    .privacy-pill {
++      display: inline-flex;
++      align-items: center;
++      gap: 6px;
++      padding: 5px 10px;
++      border-radius: 999px;
++      background: var(--green-bg);
++      color: var(--green-text);
++      font-size: 0.78rem;
++      font-weight: 600;
++    }
++
++    .btn {
++      appearance: none;
++      border: 1px solid var(--border-strong);
++      background: var(--surface);
++      color: var(--text);
++      border-radius: 8px;
++      padding: 7px 12px;
++      font-size: 0.85rem;
++      font-weight: 500;
++      cursor: pointer;
++      transition: background 0.12s, border-color 0.12s;
++    }
++
++    .btn:hover { background: var(--surface-alt); }
++
++    .btn-primary {
++      background: var(--accent);
++      border-color: var(--accent);
++      color: #ffffff;
++    }
++
++    .btn-primary:hover {
++      background: var(--accent-hover);
++      border-color: var(--accent-hover);
++    }
++
++    .stats-bar {
++      display: grid;
++      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
++      gap: 10px;
++      margin-bottom: 18px;
++    }
++
++    .stat-card {
++      background: var(--surface);
++      border: 1px solid var(--border);
++      border-radius: var(--radius);
++      padding: 12px 14px;
++      box-shadow: var(--shadow);
++    }
++
++    .stat-value {
++      font-size: 1.25rem;
++      font-weight: 700;
++      letter-spacing: -0.02em;
++    }
++
++    .stat-label {
++      font-size: 0.78rem;
++      color: var(--text-subtle);
++      margin-top: 2px;
++    }
++
++    .tabs {
++      display: flex;
++      gap: 6px;
++      border-bottom: 1px solid var(--border);
++      margin-bottom: 16px;
++    }
++
++    .tab {
++      appearance: none;
++      border: none;
++      background: transparent;
++      color: var(--text-muted);
++      font-size: 0.92rem;
++      font-weight: 600;
++      padding: 10px 14px;
++      cursor: pointer;
++      border-bottom: 2px solid transparent;
++      margin-bottom: -1px;
++    }
++
++    .tab.active {
++      color: var(--accent);
++      border-bottom-color: var(--accent);
++    }
++
++    .panel {
++      background: var(--surface);
++      border: 1px solid var(--border);
++      border-radius: var(--radius);
++      padding: 14px;
++      box-shadow: var(--shadow);
++      margin-bottom: 16px;
++    }
++
++    .search-row {
++      display: flex;
++      flex-wrap: wrap;
++      gap: 10px;
++      margin-bottom: 12px;
++    }
++
++    .search-input {
++      flex: 1 1 260px;
++      padding: 9px 12px;
++      font-size: 0.94rem;
++      border: 1px solid var(--border-strong);
++      border-radius: 8px;
++      background: var(--bg);
++      color: var(--text);
++    }
++
++    .search-input:focus, select:focus {
++      outline: 2px solid var(--accent);
++      outline-offset: 1px;
++    }
++
++    select {
++      padding: 8px 10px;
++      font-size: 0.86rem;
++      border: 1px solid var(--border-strong);
++      border-radius: 8px;
++      background: var(--bg);
++      color: var(--text);
++    }
++
++    .filter-grid {
++      display: flex;
++      flex-wrap: wrap;
++      gap: 8px;
++      align-items: center;
++      margin-bottom: 10px;
++    }
++
++    .level-pills {
++      display: flex;
++      flex-wrap: wrap;
++      gap: 6px;
++    }
++
++    .pill-btn {
++      appearance: none;
++      border: 1px solid var(--border-strong);
++      background: var(--bg);
++      color: var(--text-muted);
++      border-radius: 999px;
++      padding: 5px 11px;
++      font-size: 0.82rem;
++      font-weight: 600;
++      cursor: pointer;
++    }
++
++    .pill-btn.active {
++      background: var(--accent);
++      border-color: var(--accent);
++      color: #ffffff;
++    }
++
++    .toggles {
++      display: flex;
++      flex-wrap: wrap;
++      gap: 14px;
++      align-items: center;
++      padding-top: 8px;
++      border-top: 1px solid var(--border);
++      font-size: 0.84rem;
++      color: var(--text-muted);
++    }
++
++    .toggle {
++      display: inline-flex;
++      align-items: center;
++      gap: 6px;
++      cursor: pointer;
++      user-select: none;
++    }
++
++    .results-meta {
++      display: flex;
++      flex-wrap: wrap;
++      justify-content: space-between;
++      align-items: center;
++      gap: 8px;
++      margin-bottom: 10px;
++      font-size: 0.86rem;
++      color: var(--text-subtle);
++    }
++
++    .job-list {
++      display: flex;
++      flex-direction: column;
++      gap: 10px;
++    }
++
++    .job-card {
++      background: var(--surface);
++      border: 1px solid var(--border);
++      border-radius: var(--radius);
++      padding: 14px 16px;
++      box-shadow: var(--shadow);
++      transition: border-color 0.12s;
++    }
++
++    .job-card:hover { border-color: var(--border-strong); }
++
++    .job-top {
++      display: flex;
++      flex-wrap: wrap;
++      justify-content: space-between;
++      align-items: flex-start;
++      gap: 8px;
++    }
++
++    .job-title {
++      font-size: 1rem;
++      font-weight: 650;
++      color: var(--text);
++      line-height: 1.35;
++    }
++
++    .job-title:hover { color: var(--accent); }
++
++    .job-date {
++      font-size: 0.78rem;
++      color: var(--text-subtle);
++      white-space: nowrap;
++    }
++
++    .job-company {
++      margin-top: 4px;
++      font-size: 0.88rem;
++      color: var(--text-muted);
++      font-weight: 500;
++    }
++
++    .job-dba {
++      color: var(--text-subtle);
++      font-weight: 400;
++      font-size: 0.82rem;
++    }
++
++    .job-meta {
++      margin-top: 8px;
++      display: flex;
++      flex-wrap: wrap;
++      gap: 6px;
++      align-items: center;
++      font-size: 0.78rem;
++    }
++
++    .badge {
++      display: inline-flex;
++      align-items: center;
++      padding: 2px 8px;
++      border-radius: 6px;
++      font-weight: 600;
++      background: var(--surface-alt);
++      color: var(--text-muted);
++    }
++
++    .badge-intern { background: var(--purple-bg); color: var(--purple-text); }
++    .badge-entry { background: var(--accent-soft); color: var(--accent); }
++    .badge-remote { background: var(--green-bg); color: var(--green-text); }
++    .badge-ev { background: var(--green-bg); color: var(--green-text); }
++    .badge-ns { background: var(--rose-bg); color: var(--rose-text); }
++    .badge-rp { background: var(--amber-bg); color: var(--amber-text); }
++
++    .alt-links {
++      margin-top: 8px;
++      font-size: 0.78rem;
++      color: var(--text-subtle);
++      display: flex;
++      flex-wrap: wrap;
++      gap: 8px;
++      align-items: center;
++    }
++
++    .load-more-wrap {
++      display: flex;
++      justify-content: center;
++      margin-top: 18px;
++    }
++
++    .empty-state {
++      text-align: center;
++      padding: 40px 20px;
++      background: var(--surface);
++      border: 1px dashed var(--border-strong);
++      border-radius: var(--radius);
++      color: var(--text-muted);
++    }
++
++    .hidden { display: none !important; }
++
++    footer {
++      margin-top: 36px;
++      padding-top: 16px;
++      border-top: 1px solid var(--border);
++      font-size: 0.8rem;
++      color: var(--text-subtle);
++      display: flex;
++      flex-wrap: wrap;
++      justify-content: space-between;
++      gap: 8px;
++    }
++  </style>
++</head>
++<body>
++  <div class="container">
++    <header>
++      <div class="title-group">
++        <h1>OPT &amp; E-Verify Job Finder</h1>
++        <p class="subtitle">Public student job index from E-Verify employers &mdash; freshly scraped, no login required.</p>
++      </div>
++      <div class="header-actions">
++        <span class="privacy-pill" title="Runs 100% in your browser. No cookies, no localStorage, no analytics, no server logging.">
++          No tracking &middot; No data saved
++        </span>
++        <button id="themeBtn" class="btn" type="button" aria-label="Toggle color theme">Theme</button>
++      </div>
++    </header>
++
++    <section class="stats-bar" id="statsBar" aria-label="Dataset statistics">
++      <div class="stat-card">
++        <div class="stat-value" id="statJobs">&mdash;</div>
++        <div class="stat-label">Open roles</div>
++      </div>
++      <div class="stat-card">
++        <div class="stat-value" id="statEmployers">&mdash;</div>
++        <div class="stat-label">Employers hiring</div>
++      </div>
++      <div class="stat-card">
++        <div class="stat-value" id="statBoards">&mdash;</div>
++        <div class="stat-label">Active boards</div>
++      </div>
++      <div class="stat-card">
++        <div class="stat-value" id="statUpdated">&mdash;</div>
++        <div class="stat-label" id="statUpdatedSub">Last refreshed</div>
++      </div>
++    </section>
++
++    <nav class="tabs" role="tablist">
++      <button class="tab active" id="tabJobs" role="tab" aria-selected="true" type="button">Open Jobs</button>
++      <button class="tab" id="tabBoards" role="tab" aria-selected="false" type="button">Workday Boards</button>
++    </nav>
++
++    <main id="jobsView">
++      <section class="panel" aria-label="Job filters">
++        <div class="search-row">
++          <input id="q" class="search-input" type="search" placeholder="Search title, company, location, or department..." autocomplete="off" spellcheck="false">
++          <select id="sortSelect" aria-label="Sort jobs">
++            <option value="newest">Newest posted</option>
++            <option value="first_seen">Recently discovered</option>
++            <option value="size">Largest employer</option>
++            <option value="company">Company A&ndash;Z</option>
++          </select>
++          <button id="resetBtn" class="btn" type="button">Reset</button>
++        </div>
++
++        <div class="filter-grid">
++          <div class="level-pills" id="levelPills" role="group" aria-label="Experience level">
++            <button type="button" class="pill-btn active" data-level="all">All levels</button>
++            <button type="button" class="pill-btn" data-level="intern">Intern / Co-op</button>
++            <button type="button" class="pill-btn" data-level="entry">Entry / New Grad</button>
++            <button type="button" class="pill-btn" data-level="unspecified">Other</button>
++          </div>
++
++          <select id="stateSelect" aria-label="Filter by US state">
++            <option value="">All states</option>
++          </select>
++
++          <select id="atsSelect" aria-label="Filter by ATS">
++            <option value="">All ATS</option>
++          </select>
++
++          <select id="sizeSelect" aria-label="Minimum company size">
++            <option value="0">Any company size</option>
++            <option value="5">100+ employees</option>
++            <option value="7">500+ employees</option>
++            <option value="8">1,000+ employees</option>
++            <option value="10">10,000+ employees</option>
++          </select>
++        </div>
++
++        <div class="toggles">
++          <label class="toggle"><input type="checkbox" id="remoteOnly"> Remote only</label>
++          <label class="toggle"><input type="checkbox" id="everifyOnly"> E-Verify only</label>
++          <label class="toggle"><input type="checkbox" id="evPlusOnly"> E-Verify+ only</label>
++          <label class="toggle"><input type="checkbox" id="hideNoSponsor"> Hide &ldquo;no sponsorship&rdquo;</label>
++          <label class="toggle"><input type="checkbox" id="hideRepost"> Hide reposts</label>
++        </div>
++      </section>
++
++      <div class="results-meta">
++        <span id="resultsCount">Loading jobs...</span>
++        <span id="hiddenNote"></span>
++      </div>
++
++      <div id="jobList" class="job-list"></div>
++
++      <div class="load-more-wrap">
++        <button id="loadMoreBtn" class="btn btn-primary hidden" type="button">Load more jobs</button>
++      </div>
++    </main>
++
++    <main id="boardsView" class="hidden">
++      <section class="panel" aria-label="Workday board filters">
++        <div class="search-row" style="margin-bottom: 0;">
++          <input id="boardQ" class="search-input" type="search" placeholder="Search E-Verify Workday employer or state (e.g. CA, NY)..." autocomplete="off" spellcheck="false">
++          <label class="toggle"><input type="checkbox" id="boardOkOnly" checked> Recently reachable only</label>
++        </div>
++      </section>
++      <div class="results-meta">
++        <span id="boardsCount">Loading Workday boards...</span>
++      </div>
++      <div id="boardList" class="job-list"></div>
++      <div class="load-more-wrap">
++        <button id="loadMoreBoardsBtn" class="btn btn-primary hidden" type="button">Load more boards</button>
++      </div>
++    </main>
++
++    <footer>
++      <span>100% static client-side page &mdash; zero analytics, zero cookies, zero localStorage, zero server-side logging.</span>
++      <span>Outbound links open with <code>no-referrer</code>.</span>
++    </footer>
++  </div>
++
++  <script>
++    (function () {
++      'use strict';
++
++      const PAGE_SIZE = 60;
++      const state = {
++        allJobs: [],
++        filteredJobs: [],
++        shownJobs: 0,
++        employers: {},
++        level: 'all',
++        boardsLoaded: false,
++        allBoards: [],
++        filteredBoards: [],
++        shownBoards: 0
++      };
++
++      const el = (id) => document.getElementById(id);
++
++      function isSafeUrl(u) {
++        if (typeof u !== 'string') return false;
++        try {
++          const parsed = new URL(u);
++          return parsed.protocol === 'https:' || parsed.protocol === 'http:';
++        } catch {
++          return false;
++        }
++      }
++
++      function fmtNum(n) {
++        return typeof n === 'number' ? n.toLocaleString() : '—';
++      }
++
++      function fmtDate(iso) {
++        if (!iso) return '—';
++        const d = new Date(iso);
++        if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
++        return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
++      }
++
++      function makeBadge(text, cls) {
++        const span = document.createElement('span');
++        span.className = cls ? 'badge ' + cls : 'badge';
++        span.textContent = text;
++        return span;
++      }
++
++      // Session-only theme toggle (never touches localStorage or cookies)
++      el('themeBtn').addEventListener('click', () => {
++        const root = document.documentElement;
++        const current = root.getAttribute('data-theme');
++        const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
++        if (!current) {
++          root.setAttribute('data-theme', prefersDark ? 'light' : 'dark');
++        } else {
++          root.setAttribute('data-theme', current === 'dark' ? 'light' : 'dark');
++        }
++      });
++
++      // Tabs
++      function switchTab(which) {
++        const isJobs = which === 'jobs';
++        el('tabJobs').classList.toggle('active', isJobs);
++        el('tabJobs').setAttribute('aria-selected', String(isJobs));
++        el('tabBoards').classList.toggle('active', !isJobs);
++        el('tabBoards').setAttribute('aria-selected', String(!isJobs));
++        el('jobsView').classList.toggle('hidden', !isJobs);
++        el('boardsView').classList.toggle('hidden', isJobs);
++        if (!isJobs && !state.boardsLoaded) {
++          loadBoards();
++        }
++      }
++      el('tabJobs').addEventListener('click', () => switchTab('jobs'));
++      el('tabBoards').addEventListener('click', () => switchTab('boards'));
++
++      // Render a single job card using safe DOM nodes
++      function renderJobCard(j) {
++        const emp = state.employers[String(j.e)] || {};
++        const card = document.createElement('article');
++        card.className = 'job-card';
++
++        const top = document.createElement('div');
++        top.className = 'job-top';
++
++        const titleLink = document.createElement('a');
++        titleLink.className = 'job-title';
++        titleLink.textContent = j.t || 'Untitled Role';
++        if (isSafeUrl(j.u)) {
++          titleLink.href = j.u;
++          titleLink.target = '_blank';
++          titleLink.rel = 'noopener noreferrer';
++          titleLink.referrerPolicy = 'no-referrer';
++        }
++        top.appendChild(titleLink);
++
++        const dateEl = document.createElement('span');
++        dateEl.className = 'job-date';
++        dateEl.textContent = j.d ? 'Open since ' + j.d : '';
++        top.appendChild(dateEl);
++        card.appendChild(top);
++
++        const comp = document.createElement('div');
++        comp.className = 'job-company';
++        comp.textContent = emp.n || 'Unknown employer';
++        if (emp.d) {
++          const dba = document.createElement('span');
++          dba.className = 'job-dba';
++          dba.textContent = '  (' + emp.d + ')';
++          comp.appendChild(dba);
++        }
++        if (emp.s) {
++          const sz = document.createElement('span');
++          sz.className = 'job-dba';
++          sz.textContent = ' · ' + emp.s + ' employees';
++          comp.appendChild(sz);
++        }
++        card.appendChild(comp);
++
++        const meta = document.createElement('div');
++        meta.className = 'job-meta';
++
++        if (j.v === 'intern') meta.appendChild(makeBadge('Intern / Co-op', 'badge-intern'));
++        else if (j.v === 'entry') meta.appendChild(makeBadge('Entry / New Grad', 'badge-entry'));
++        else if (j.v === 'senior') meta.appendChild(makeBadge('Senior', ''));
++
++        if (j.rm) meta.appendChild(makeBadge('Remote', 'badge-remote'));
++        if (j.l) meta.appendChild(makeBadge(j.l, ''));
++        if (j.dp) meta.appendChild(makeBadge(j.dp, ''));
++
++        if (emp.p) meta.appendChild(makeBadge('E-Verify+', 'badge-ev'));
++        else if (emp.ev) meta.appendChild(makeBadge('E-Verify', 'badge-ev'));
++
++        if (j.a) meta.appendChild(makeBadge(j.a, ''));
++        if (j.ns) meta.appendChild(makeBadge('No sponsorship noted', 'badge-ns'));
++        if (j.rp) meta.appendChild(makeBadge('Reposted', 'badge-rp'));
++
++        card.appendChild(meta);
++
++        if (Array.isArray(j.alt) && j.alt.length > 0) {
++          const altRow = document.createElement('div');
++          altRow.className = 'alt-links';
++          const lbl = document.createElement('span');
++          lbl.textContent = 'Also listed on:';
++          altRow.appendChild(lbl);
++          for (const a of j.alt) {
++            if (!isSafeUrl(a.u)) continue;
++            const link = document.createElement('a');
++            link.href = a.u;
++            link.target = '_blank';
++            link.rel = 'noopener noreferrer';
++            link.referrerPolicy = 'no-referrer';
++            link.textContent = a.a || 'alternate board';
++            altRow.appendChild(link);
++          }
++          card.appendChild(altRow);
++        }
++
++        return card;
++      }
++
++      function renderJobsPage(reset) {
++        const list = el('jobList');
++        if (reset) {
++          list.textContent = '';
++          state.shownJobs = 0;
++        }
++        const total = state.filteredJobs.length;
++        el('resultsCount').textContent = total === state.allJobs.length
++          ? 'Showing ' + fmtNum(total) + ' open roles'
++          : 'Showing ' + fmtNum(total) + ' of ' + fmtNum(state.allJobs.length) + ' open roles';
++
++        if (total === 0) {
++          const empty = document.createElement('div');
++          empty.className = 'empty-state';
++          empty.textContent = 'No jobs match your current filters. Try clearing a filter or broadening your search.';
++          list.appendChild(empty);
++          el('loadMoreBtn').classList.add('hidden');
++          return;
++        }
++
++        const frag = document.createDocumentFragment();
++        const end = Math.min(state.shownJobs + PAGE_SIZE, total);
++        for (let i = state.shownJobs; i < end; i++) {
++          frag.appendChild(renderJobCard(state.filteredJobs[i]));
++        }
++        list.appendChild(frag);
++        state.shownJobs = end;
++
++        const remaining = total - state.shownJobs;
++        const btn = el('loadMoreBtn');
++        if (remaining > 0) {
++          btn.textContent = 'Load more (' + fmtNum(remaining) + ' remaining)';
++          btn.classList.remove('hidden');
++        } else {
++          btn.classList.add('hidden');
++        }
++      }
++
++      function applyJobFilters() {
++        const terms = el('q').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
++        const level = state.level;
++        const st = el('stateSelect').value;
++        const ats = el('atsSelect').value;
++        const minSize = Number(el('sizeSelect').value) || 0;
++        const remoteOnly = el('remoteOnly').checked;
++        const everifyOnly = el('everifyOnly').checked;
++        const evPlusOnly = el('evPlusOnly').checked;
++        const hideNoSponsor = el('hideNoSponsor').checked;
++        const hideRepost = el('hideRepost').checked;
++        const sortBy = el('sortSelect').value;
++
++        const out = [];
++        for (let i = 0; i < state.allJobs.length; i++) {
++          const j = state.allJobs[i];
++          if (level !== 'all' && j.v !== level) continue;
++          if (remoteOnly && !j.rm) continue;
++          if (hideNoSponsor && j.ns) continue;
++          if (hideRepost && j.rp) continue;
++          if (ats && j.a !== ats) continue;
++          if (st && (!j._states || !j._states.has(st))) continue;
++
++          const emp = state.employers[String(j.e)] || {};
++          if (everifyOnly && !emp.ev) continue;
++          if (evPlusOnly && !emp.p) continue;
++          if (minSize > 0 && (emp.r || 0) < minSize) continue;
++
++          if (terms.length > 0) {
++            let match = true;
++            for (let k = 0; k < terms.length; k++) {
++              if (j._hay.indexOf(terms[k]) === -1) {
++                match = false;
++                break;
++              }
++            }
++            if (!match) continue;
++          }
++          out.push(j);
++        }
++
++        if (sortBy === 'newest') {
++          out.sort((a, b) => (b.d || '').localeCompare(a.d || ''));
++        } else if (sortBy === 'first_seen') {
++          out.sort((a, b) => (b.fs || '').localeCompare(a.fs || ''));
++        } else if (sortBy === 'size') {
++          out.sort((a, b) => {
++            const ra = (state.employers[String(a.e)] || {}).r || 0;
++            const rb = (state.employers[String(b.e)] || {}).r || 0;
++            if (rb !== ra) return rb - ra;
++            return (b.d || '').localeCompare(a.d || '');
++          });
++        } else if (sortBy === 'company') {
++          out.sort((a, b) => {
++            const na = (state.employers[String(a.e)] || {}).n || '';
++            const nb = (state.employers[String(b.e)] || {}).n || '';
++            return na.localeCompare(nb);
++          });
++        }
++
++        state.filteredJobs = out;
++        renderJobsPage(true);
++      }
++
++      let searchTimer = null;
++      el('q').addEventListener('input', () => {
++        clearTimeout(searchTimer);
++        searchTimer = setTimeout(applyJobFilters, 140);
++      });
++
++      ['sortSelect', 'stateSelect', 'atsSelect', 'sizeSelect', 'remoteOnly', 'everifyOnly', 'evPlusOnly', 'hideNoSponsor', 'hideRepost']
++        .forEach((id) => el(id).addEventListener('change', applyJobFilters));
++
++      el('levelPills').addEventListener('click', (ev) => {
++        const btn = ev.target.closest('button[data-level]');
++        if (!btn) return;
++        state.level = btn.dataset.level;
++        el('levelPills').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn));
++        applyJobFilters();
++      });
++
++      el('resetBtn').addEventListener('click', () => {
++        el('q').value = '';
++        el('sortSelect').value = 'newest';
++        el('stateSelect').value = '';
++        el('atsSelect').value = '';
++        el('sizeSelect').value = '0';
++        el('remoteOnly').checked = false;
++        el('everifyOnly').checked = false;
++        el('evPlusOnly').checked = false;
++        el('hideNoSponsor').checked = false;
++        el('hideRepost').checked = false;
++        state.level = 'all';
++        el('levelPills').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.level === 'all'));
++        applyJobFilters();
++      });
++
++      el('loadMoreBtn').addEventListener('click', () => renderJobsPage(false));
++
++      // Workday boards tab
++      function workdayUrl(slug) {
++        const parts = String(slug || '').split('|');
++        if (parts.length !== 3) return '';
++        const [tenant, wd, site] = parts;
++        if (!/^[a-z0-9-]+$/i.test(tenant) || !/^wd\d+$/i.test(wd)) return '';
++        return 'https://' + tenant + '.' + wd + '.myworkdayjobs.com/' + encodeURIComponent(site);
++      }
++
++      function renderBoardsPage(reset) {
++        const list = el('boardList');
++        if (reset) {
++          list.textContent = '';
++          state.shownBoards = 0;
++        }
++        const total = state.filteredBoards.length;
++        el('boardsCount').textContent = 'Showing ' + fmtNum(total) + ' Workday boards';
++
++        if (total === 0) {
++          const empty = document.createElement('div');
++          empty.className = 'empty-state';
++          empty.textContent = 'No Workday boards match your filter.';
++          list.appendChild(empty);
++          el('loadMoreBoardsBtn').classList.add('hidden');
++          return;
++        }
++
++        const frag = document.createDocumentFragment();
++        const end = Math.min(state.shownBoards + PAGE_SIZE, total);
++        for (let i = state.shownBoards; i < end; i++) {
++          const b = state.filteredBoards[i];
++          const card = document.createElement('article');
++          card.className = 'job-card';
++
++          const top = document.createElement('div');
++          top.className = 'job-top';
++          const url = workdayUrl(b.s);
++          const link = document.createElement('a');
++          link.className = 'job-title';
++          link.textContent = b.n || b.s;
++          if (isSafeUrl(url)) {
++            link.href = url;
++            link.target = '_blank';
++            link.rel = 'noopener noreferrer';
++            link.referrerPolicy = 'no-referrer';
++          }
++          top.appendChild(link);
++          top.appendChild(makeBadge(b.ok ? 'Reachable' : 'Unverified recently', b.ok ? 'badge-ev' : ''));
++          card.appendChild(top);
++
++          const meta = document.createElement('div');
++          meta.className = 'job-meta';
++          if (b.st) meta.appendChild(makeBadge('States: ' + b.st, ''));
++          if (b.s) meta.appendChild(makeBadge(b.s, ''));
++          card.appendChild(meta);
++          frag.appendChild(card);
++        }
++        list.appendChild(frag);
++        state.shownBoards = end;
++
++        const remaining = total - state.shownBoards;
++        const btn = el('loadMoreBoardsBtn');
++        if (remaining > 0) {
++          btn.textContent = 'Load more (' + fmtNum(remaining) + ' remaining)';
++          btn.classList.remove('hidden');
++        } else {
++          btn.classList.add('hidden');
++        }
++      }
++
++      function applyBoardFilters() {
++        const q = el('boardQ').value.trim().toLowerCase();
++        const okOnly = el('boardOkOnly').checked;
++        state.filteredBoards = state.allBoards.filter((b) => {
++          if (okOnly && !b.ok) return false;
++          if (q && b._hay.indexOf(q) === -1) return false;
++          return true;
++        });
++        renderBoardsPage(true);
++      }
++
++      let boardTimer = null;
++      el('boardQ').addEventListener('input', () => {
++        clearTimeout(boardTimer);
++        boardTimer = setTimeout(applyBoardFilters, 140);
++      });
++      el('boardOkOnly').addEventListener('change', applyBoardFilters);
++      el('loadMoreBoardsBtn').addEventListener('click', () => renderBoardsPage(false));
++
++      async function loadBoards() {
++        state.boardsLoaded = true;
++        try {
++          const res = await fetch('./boards.json', { credentials: 'omit' });
++          if (!res.ok) throw new Error('HTTP ' + res.status);
++          const data = await res.json();
++          state.allBoards = (data.boards || []).map((b) => ({
++            ...b,
++            _hay: ((b.n || '') + ' ' + (b.st || '') + ' ' + (b.s || '')).toLowerCase()
++          }));
++          applyBoardFilters();
++        } catch (err) {
++          el('boardsCount').textContent = 'Could not load boards.json';
++          const empty = document.createElement('div');
++          empty.className = 'empty-state';
++          empty.textContent = 'boards.json is not available at this URL yet. Once deployed after a build run, Workday boards will appear here.';
++          el('boardList').textContent = '';
++          el('boardList').appendChild(empty);
++        }
++      }
++
++      // Initial data load
++      async function init() {
++        try {
++          const [jobsRes, statsRes] = await Promise.all([
++            fetch('./jobs.json', { credentials: 'omit' }),
++            fetch('./stats.json', { credentials: 'omit' }).catch(() => null)
++          ]);
++
++          if (!jobsRes.ok) throw new Error('HTTP ' + jobsRes.status);
++          const payload = await jobsRes.json();
++          state.employers = payload.employers || {};
++
++          const statesSet = new Set();
++          const atsSet = new Set();
++          let hasSenior = false;
++
++          state.allJobs = (payload.jobs || []).map((j) => {
++            const emp = state.employers[String(j.e)] || {};
++            const stList = (j.st || '').split(',').map((s) => s.trim()).filter(Boolean);
++            for (const s of stList) statesSet.add(s);
++            if (j.a) atsSet.add(j.a);
++            if (j.v === 'senior') hasSenior = true;
++            return {
++              ...j,
++              _states: new Set(stList),
++              _hay: [j.t, emp.n, emp.d, j.l, j.dp, j.a].filter(Boolean).join(' ').toLowerCase()
++            };
++          });
++
++          if (hasSenior) {
++            const btn = document.createElement('button');
++            btn.type = 'button';
++            btn.className = 'pill-btn';
++            btn.dataset.level = 'senior';
++            btn.textContent = 'Senior';
++            el('levelPills').appendChild(btn);
++          }
++
++          const stateSelect = el('stateSelect');
++          Array.from(statesSet).sort().forEach((code) => {
++            const opt = document.createElement('option');
++            opt.value = code;
++            opt.textContent = code;
++            stateSelect.appendChild(opt);
++          });
++
++          const atsSelect = el('atsSelect');
++          Array.from(atsSet).sort().forEach((name) => {
++            const opt = document.createElement('option');
++            opt.value = name;
++            opt.textContent = name;
++            atsSelect.appendChild(opt);
++          });
++
++          let stats = null;
++          if (statsRes && statsRes.ok) {
++            stats = await statsRes.json();
++          }
++
++          el('statJobs').textContent = fmtNum(stats ? stats.jobs : state.allJobs.length);
++          el('statEmployers').textContent = fmtNum(stats ? stats.employers_with_jobs : Object.keys(state.employers).length);
++          el('statBoards').textContent = fmtNum(stats ? stats.boards_active : atsSet.size);
++          el('statUpdated').textContent = fmtDate((stats && stats.generated_at) || payload.generated_at);
++
++          if (stats && stats.hidden_jobs) {
++            const h = stats.hidden_jobs;
++            const totalHidden = (h.too_old || 0) + (h.evergreen || 0) + (h.clearance || 0) + (h.citizenship || 0);
++            if (totalHidden > 0) {
++              el('hiddenNote').textContent = fmtNum(totalHidden) + ' stale, evergreen, or clearance-only roles filtered out';
++            }
++          }
++
++          applyJobFilters();
++        } catch (err) {
++          el('resultsCount').textContent = 'Waiting for jobs.json';
++          const empty = document.createElement('div');
++          empty.className = 'empty-state';
++          empty.textContent = 'No jobs.json found alongside this page yet. Once deployed after a build run (or after running optfinder export into the same folder), live roles will appear here.';
++          el('jobList').textContent = '';
++          el('jobList').appendChild(empty);
++        }
++      }
++
++      init();
++    })();
++  </script>
++</body>
++</html>
+-- 
+2.39.5
+
