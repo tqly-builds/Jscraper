@@ -1,0 +1,60 @@
+name: cloudflare-pages
+
+on:
+  workflow_run:
+    workflows: [build]
+    types: [completed]
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - ".github/workflows/cloudflare-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      CF_PAGES_PROJECT: ${{ vars.CF_PAGES_PROJECT }}
+    steps:
+      - name: check cloudflare config
+        id: cfg
+        run: |
+          if [ -z "$CF_API_TOKEN" ] || [ -z "$CF_ACCOUNT_ID" ] || [ -z "$CF_PAGES_PROJECT" ]; then
+            echo "Skipping deploy: set CF_API_TOKEN, CF_ACCOUNT_ID secrets and CF_PAGES_PROJECT variable."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v5
+        if: steps.cfg.outputs.ready == 'true'
+
+      - name: stage frontend and site data
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          mkdir -p _cf_site
+          cp -r web/. _cf_site/
+          git fetch --depth=1 origin site
+          for f in jobs.json boards.json stats.json; do
+            git show "FETCH_HEAD:$f" > "_cf_site/$f"
+          done
+          ls -lh _cf_site
+
+      - name: deploy to cloudflare pages
+        if: steps.cfg.outputs.ready == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CF_API_TOKEN }}
+          accountId: ${{ secrets.CF_ACCOUNT_ID }}
+          command: pages deploy _cf_site --project-name=${{ vars.CF_PAGES_PROJECT }} --branch=main
