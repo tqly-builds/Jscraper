@@ -958,7 +958,7 @@
           el('boardsCount').textContent = 'Could not load boards.json';
           const empty = document.createElement('div');
           empty.className = 'empty-state';
-          empty.textContent = 'boards.json is not available at this URL yet. Once deployed after a build run, Workday boards will appear here.';
+          empty.textContent = 'boards.json is not available at this URL yet. Once GitHub Pages deploys after a build run, Workday boards will appear here.';
           el('boardList').textContent = '';
           el('boardList').appendChild(empty);
         }
@@ -1041,7 +1041,7 @@
           el('resultsCount').textContent = 'Waiting for jobs.json';
           const empty = document.createElement('div');
           empty.className = 'empty-state';
-          empty.textContent = 'No jobs.json found alongside this page yet. Once deployed after a build run (or after running optfinder export into the same folder), live roles will appear here.';
+          empty.textContent = 'No jobs.json found alongside this page yet. Deploy via GitHub Pages (or run optfinder export into the same folder) to browse live roles.';
           el('jobList').textContent = '';
           el('jobList').appendChild(empty);
         }
