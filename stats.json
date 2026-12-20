@@ -1,0 +1,21 @@
+{
+ "generated_at": "2026-12-20T21:09:47+00:00",
+ "jobs": 35176,
+ "hidden_jobs": {
+  "too_old": 17068,
+  "evergreen": 373,
+  "clearance": 71,
+  "citizenship": 3697
+ },
+ "merged_cross_posts": 3,
+ "max_age_days": 90,
+ "no_sponsorship_jobs": 981,
+ "employers_with_jobs": 1946,
+ "employers_total": 83882,
+ "boards_active": 4699,
+ "employers_by_status": {
+  "found": 4030,
+  "no_board": 304,
+  "pending": 79548
+ }
+}
